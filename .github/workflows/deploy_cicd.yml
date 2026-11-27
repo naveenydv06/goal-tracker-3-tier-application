@@ -1,0 +1,159 @@
+name : Goal-Tracker CI/CD
+
+on:
+  push:
+    branches: [main]
+
+  pull:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: "us-east-1"
+  ECR_REPOSITORY: "currency-converter-app/currency-converter-repo"
+
+jobs:
+  terraform-validate-plan-apply:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    
+    - uses: hashicorp/setup-terraform@v4
+      with:
+        terraform-version: "6.69.0"
+    
+    - name: terraform fmt
+      id: fmt
+      run: terraform fmt -check
+      continue-on-error: true
+
+    - name: terraform init
+      id: init
+      run: terraform init -input=false
+    
+    - name: terraform validate
+      id: validate
+      run: terrafrom validate -no-color
+    
+    - name: terraform plan
+      id: plan
+      run: terraform plan -no-color -input=false 
+
+    - name: terraform plan status
+      if: steps.plan.outcome == "failure"
+      run: exit 1
+    
+    - name: Save/Upload Terraform Plan to Artifacts
+      uses: actions/upload-artifacts@v4
+      with:
+       name: tfplan-${{ env.WORKSPACE_NAME }}
+       path: tfplan
+
+    - name: Configure AWS Credentials for github actions
+      uses: aws-actions/configure-aws-credentials@v4.0.2
+      with:
+        audience: sts.amazonaws.com
+        aws-region: ${{secrets.AWS_REGION}}
+        role-to-assume: ${{secrets.ROLE_TO_ASSUME}}
+    
+    - name: Terraform Apply
+      run: terraform apply -auto-approve -input=false tfplan
+
+  code_test:
+    needs: terraform-validate-plan-apply
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get Code
+        uses: actions/checkout@v4
+
+      - name: Set Up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Check Syntax
+        run: |
+          node --check src/backend/
+          node --check src/frontend/
+
+      - name: Trivy Installation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget gnupg
+
+          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key \
+            | gpg --dearmor \
+            | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
+
+          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" \
+            | sudo tee /etc/apt/sources.list.d/trivy.list
+
+          sudo apt-get update
+          sudo apt-get install -y trivy
+
+      - name: Trivy FS Scan
+        run: |
+          trivy fs \
+            --format table \
+            -o fs-report.txt \
+            .
+
+      - name: Gitleaks Installation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gitleaks
+
+      - name: Gitleaks Code Scan
+        run: |
+          gitleaks detect \
+            --source . \
+            --report-path gitleaks-report.json \
+            --report-format json
+      
+
+  get_image:
+  needs: code_test
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/checkout@v7
+
+    - name: Configure AWS Credentials via OIDC
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        role-to-assume: arn:aws:iam::410247952638:role/github-actions-eks-deploy
+        aws-region: ${{ env.AWS_REGION }}
+        audience: sts.amazonaws.com
+
+    - name: Verify AWS authentication
+      run: aws sts get-caller-identity
+
+    - name: Login to Amazon ECR
+      id: ecr-login
+      uses: aws-actions/amazon-ecr-login@v2
+
+    - name: Build, Tag, and Push Image
+      id: build
+      env:
+        REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+        IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          docker build \
+            -f docker-local-deployment/docker-compose \
+            -t "$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" \
+            ./src
+
+          docker push "$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+
+          echo "image=$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+
+      
+      
+      
+
+  
+
