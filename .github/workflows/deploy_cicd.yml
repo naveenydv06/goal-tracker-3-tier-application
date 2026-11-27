@@ -131,10 +131,10 @@ jobs:
             "$REGISTRY/$ECR_REPOSITORY:backend-$IMAGE_TAG"
 
           docker tag goal-tracker-frontend:latest \
-            "$REGISTRY/$ECR_REPOSITORY:frontend-latest"
+            "$REGISTRY/$ECR_REPOSITORY:frontend:v1"
 
           docker tag goal-tracker-backend:latest \
-            "$REGISTRY/$ECR_REPOSITORY:backend-latest"
+            "$REGISTRY/$ECR_REPOSITORY:backend:v1"
 
       - name: Push Docker Images to ECR
         env:
