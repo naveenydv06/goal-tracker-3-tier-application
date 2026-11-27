@@ -10,7 +10,7 @@ set -euo pipefail
 AWS_REGION="${aws_region}"
 AWS_ACCOUNT_ID="${aws_account_id}"
 ECR_REPOSITORY="${ecr_repository}"
-IMAGE_TAG="backend-latest"
+IMAGE_TAG="${image_tag}"
 
 ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 IMAGE_URI="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"

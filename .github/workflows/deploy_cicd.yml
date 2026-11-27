@@ -1,10 +1,11 @@
-name : Goal-Tracker CI/CD
+
+name: Goal-Tracker CI/CD
 
 on:
   push:
     branches: [main]
 
-  pull:
+  pull_request:
     branches: [main]
 
 permissions:
@@ -12,148 +13,133 @@ permissions:
   contents: read
 
 env:
-  AWS_REGION: "us-east-1"
-  ECR_REPOSITORY: "currency-converter-app/currency-converter-repo"
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: goal-tracker-3-tier-application
 
 jobs:
+
   terraform-validate-plan-apply:
     runs-on: ubuntu-latest
+
     steps:
-    - uses: actions/checkout@v4
-    
-    - uses: hashicorp/setup-terraform@v4
-      with:
-        terraform-version: "6.69.0"
-    
-    - name: terraform fmt
-      id: fmt
-      run: terraform fmt -check
-      continue-on-error: true
+      - name: Checkout Code
+        uses: actions/checkout@v4
 
-    - name: terraform init
-      id: init
-      run: terraform init -input=false
-    
-    - name: terraform validate
-      id: validate
-      run: terrafrom validate -no-color
-    
-    - name: terraform plan
-      id: plan
-      run: terraform plan -no-color -input=false 
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          audience: sts.amazonaws.com
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
 
-    - name: terraform plan status
-      if: steps.plan.outcome == "failure"
-      run: exit 1
-    
-    - name: Save/Upload Terraform Plan to Artifacts
-      uses: actions/upload-artifacts@v4
-      with:
-       name: tfplan-${{ env.WORKSPACE_NAME }}
-       path: tfplan
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform-version: "1.9.8"
 
-    - name: Configure AWS Credentials for github actions
-      uses: aws-actions/configure-aws-credentials@v4.0.2
-      with:
-        audience: sts.amazonaws.com
-        aws-region: ${{secrets.AWS_REGION}}
-        role-to-assume: ${{secrets.ROLE_TO_ASSUME}}
-    
-    - name: Terraform Apply
-      run: terraform apply -auto-approve -input=false tfplan
+      - name: Terraform Format
+        run: terraform fmt -check -recursive
+        working-directory: terraform
+
+      - name: Terraform Init
+        run: terraform init -input=false
+        working-directory: terraform
+
+      - name: Terraform Validate
+        run: terraform validate -no-color
+        working-directory: terraform
+
+      - name: Terraform Plan
+        run: terraform plan -no-color -input=false -out=tfplan
+        working-directory: terraform
+
+      - name: Terraform Apply
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: terraform apply -auto-approve -input=false tfplan
+        working-directory: terraform
+
 
   code_test:
     needs: terraform-validate-plan-apply
     runs-on: ubuntu-latest
+
     steps:
-      - name: Get Code
+      - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Set Up Node.js
-        uses: actions/setup-node@v7
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Check Syntax
-        run: |
-          node --check src/backend/
-          node --check src/frontend/
-
-      - name: Trivy Installation
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y wget gnupg
-
-          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key \
-            | gpg --dearmor \
-            | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
-
-          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" \
-            | sudo tee /etc/apt/sources.list.d/trivy.list
-
-          sudo apt-get update
-          sudo apt-get install -y trivy
-
       - name: Trivy FS Scan
-        run: |
-          trivy fs \
-            --format table \
-            -o fs-report.txt \
-            .
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
 
-      - name: Gitleaks Installation
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gitleaks
+      - name: Gitleaks Scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Gitleaks Code Scan
-        run: |
-          gitleaks detect \
-            --source . \
-            --report-path gitleaks-report.json \
-            --report-format json
-      
 
   get_image:
-  needs: code_test
-  runs-on: ubuntu-latest
-  steps:
-    - uses: actions/checkout@v7
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: code_test
+    runs-on: ubuntu-latest
 
-    - name: Configure AWS Credentials via OIDC
-      uses: aws-actions/configure-aws-credentials@v4
-      with:
-        role-to-assume: arn:aws:iam::410247952638:role/github-actions-eks-deploy
-        aws-region: ${{ env.AWS_REGION }}
-        audience: sts.amazonaws.com
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
 
-    - name: Verify AWS authentication
-      run: aws sts get-caller-identity
+      - name: Configure AWS Credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.ROLE_TO_ASSUME }}
+          aws-region: ${{ env.AWS_REGION }}
+          audience: sts.amazonaws.com
 
-    - name: Login to Amazon ECR
-      id: ecr-login
-      uses: aws-actions/amazon-ecr-login@v2
+      - name: Verify AWS Authentication
+        run: aws sts get-caller-identity
 
-    - name: Build, Tag, and Push Image
-      id: build
-      env:
-        REGISTRY: ${{ steps.ecr-login.outputs.registry }}
-        IMAGE_TAG: ${{ github.sha }}
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build Docker Images
         run: |
-          set -euo pipefail
+          docker compose -f ./docker-local-deployment/docker-compose.yml build
 
-          docker build \
-            -f docker-local-deployment/docker-compose \
-            -t "$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" \
-            ./src
+        
+      - name: Tag Docker Images
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker tag goal-tracker-frontend:latest \
+            "$REGISTRY/$ECR_REPOSITORY:frontend-$IMAGE_TAG"
 
-          docker push "$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          docker tag goal-tracker-backend:latest \
+            "$REGISTRY/$ECR_REPOSITORY:backend-$IMAGE_TAG"
 
-          echo "image=$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+          docker tag goal-tracker-frontend:latest \
+            "$REGISTRY/$ECR_REPOSITORY:frontend-latest"
 
-      
-      
-      
+          docker tag goal-tracker-backend:latest \
+            "$REGISTRY/$ECR_REPOSITORY:backend-latest"
 
-  
+      - name: Push Docker Images to ECR
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker push "$REGISTRY/$ECR_REPOSITORY:frontend-$IMAGE_TAG"
+          docker push "$REGISTRY/$ECR_REPOSITORY:backend-$IMAGE_TAG"
 
+          docker push "$REGISTRY/$ECR_REPOSITORY:frontend-latest"
+          docker push "$REGISTRY/$ECR_REPOSITORY:backend-latest"
