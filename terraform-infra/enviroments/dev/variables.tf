@@ -87,10 +87,10 @@ variable "frontend_instance_type" {
   default     = "t3.micro"
 }
 
-variable "user_data" {
-  description = "EC2 instance bootstrap script"
-  type        = string
-}
+#variable "user_data" {
+ # description = "EC2 instance bootstrap script"
+ # type        = string
+#}
 
 variable "frontend_min_size" {
   description = "Frontend ASG minimum size"
