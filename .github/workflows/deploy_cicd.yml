@@ -78,15 +78,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::410247952638:role/goal-tracker-3-tier-application-role-policy
           aws-region: ${{ env.AWS_REGION }}
           audience: sts.amazonaws.com
+      - name: Checkout Code
+        uses: actions/checkout@v4
 
       - name: Verify AWS Authentication
         run: aws sts get-caller-identity
