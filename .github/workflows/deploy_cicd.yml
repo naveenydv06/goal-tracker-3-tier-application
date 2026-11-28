@@ -1,4 +1,3 @@
-
 name: Goal-Tracker CI/CD
 
 on:
@@ -10,78 +9,55 @@ env:
   ECR_REPOSITORY: goal-tracker-3-tier-application
 
 jobs:
-
   terraform-validate-plan-apply:
     permissions:
       id-token: write
       contents: read
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform-infra/environments/dev
 
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Show OIDC claim details
-        shell: bash
-        run: |
-          TOKEN=$(curl -sS \
-            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-          "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" \
-          | jq -r '.value')
-
-          TOKEN="$TOKEN" node - <<'NODE'
-          const token = process.env.TOKEN;
-          const claims = JSON.parse(
-            Buffer.from(token.split('.')[1], 'base64url').toString()
-          );
-
-          console.log(JSON.stringify({
-            sub: claims.sub,
-            aud: claims.aud,
-            repository: claims.repository,
-            repository_id: claims.repository_id,
-            repository_owner_id: claims.repository_owner_id,
-            ref: claims.ref,
-            event_name: claims.event_name
-          }, null, 2));
-          NODE
-
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           audience: sts.amazonaws.com
           aws-region: ${{ env.AWS_REGION }}
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-to-assume: arn:aws:iam::410247952638:role/goal-tracker-3-tier-application-role-policy
 
       - name: Verify AWS Authentication
         run: aws sts get-caller-identity
+
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Debug workspace path
+        run: |
+          pwd
+          ls -la
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.9.8"
 
+      - name: Terraform Init
+        id: init
+        run: terraform init
+
       - name: Terraform Format
         run: terraform fmt -check -recursive
-        working-directory: terraform
-
-      - name: Terraform Init
-        run: terraform init -input=false
-        working-directory: terraform
 
       - name: Terraform Validate
         run: terraform validate -no-color
-        working-directory: terraform
 
       - name: Terraform Plan
         run: terraform plan -no-color -input=false -out=tfplan
-        working-directory: terraform
 
       - name: Terraform Apply
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: terraform apply -auto-approve -input=false tfplan
-        working-directory: terraform
-
 
   code_test:
     needs: terraform-validate-plan-apply
@@ -111,7 +87,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-
   get_image:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: code_test
@@ -127,7 +102,7 @@ jobs:
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-to-assume: arn:aws:iam::410247952638:role/goal-tracker-3-tier-application-role-policy
           aws-region: ${{ env.AWS_REGION }}
           audience: sts.amazonaws.com
 
@@ -142,7 +117,6 @@ jobs:
         run: |
           docker compose -f ./docker-local-deployment/docker-compose.yml build
 
-        
       - name: Tag Docker Images
         env:
           REGISTRY: ${{ steps.ecr-login.outputs.registry }}
