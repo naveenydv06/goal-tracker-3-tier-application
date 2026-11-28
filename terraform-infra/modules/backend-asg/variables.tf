@@ -26,8 +26,9 @@ variable "instance_type" {
 }
 
 variable "key_name" {
-  description = "SSH key pair name"
+  description = "Optional EC2 key pair name; not required when using SSM"
   type        = string
+  default     = null
 }
 
 variable "iam_instance_profile" {
