@@ -116,10 +116,10 @@ variable "backend_instance_type" {
   default     = "t3.micro"
 }
 
-variable "user_data" {
-  description = "EC2 instance bootstrap script"
-  type        = string
-}
+#variable "user_data" {
+ # description = "EC2 instance bootstrap script"
+ # type        = string
+#}
 
 variable "backend_min_size" {
   description = "Backend ASG minimum size"
@@ -211,12 +211,6 @@ variable "repository_description" {
   default     = "goal-tracker-3-tier-application"
 }
 
-variable "environment" {
-  description = "Environment name"
-  type        = string
-  default     = "dev"
-}
-
 variable "project_name" {
   description = "Project name"
   type        = string
@@ -227,10 +221,4 @@ variable "ecr_repository" {
   description = "Shared ECR repository name"
   type        = string
   default     = "goal-tracker-3-tier-application"
-}
-
-variable "region" {
-  description = "AWS deployment region"
-  type        = string
-  default     = "us-east-1"
 }

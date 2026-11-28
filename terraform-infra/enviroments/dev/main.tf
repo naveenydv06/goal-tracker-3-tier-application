@@ -192,7 +192,7 @@ module "backend_asg" {
 # ECR Creation
 
 module "public_ecr" {
-  source = "./modules/public_ecr"
+  source = "../../modules/public_ecr"
 
   repository_name        = var.repository_name
   repository_description = var.repository_description
