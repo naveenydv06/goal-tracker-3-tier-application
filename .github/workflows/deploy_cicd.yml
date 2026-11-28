@@ -10,54 +10,36 @@ env:
 
 jobs:
   terraform-validate-plan-apply:
-    permissions:
-      id-token: write
-      contents: read
     runs-on: ubuntu-latest
+
     defaults:
       run:
-        working-directory: terraform-infra/environments/dev
+        shell: bash
+        working-directory: ./terraform-infra/enviroments/dev
 
     steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          audience: sts.amazonaws.com
-          aws-region: ${{ env.AWS_REGION }}
-          role-to-assume: arn:aws:iam::410247952638:role/goal-tracker-3-tier-application-role-policy
-
-      - name: Verify AWS Authentication
-        run: aws sts get-caller-identity
-
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Debug workspace path
-        run: |
-          pwd
-          ls -la
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-1
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: "1.9.8"
+          terraform_version: 1.9.8
 
-      - name: Terraform Init
-        id: init
-        run: terraform init
-
-      - name: Terraform Format
+      - name: Terraform Format Check
         run: terraform fmt -check -recursive
 
+      - name: Terraform Init
+        run: terraform init
+
       - name: Terraform Validate
-        run: terraform validate -no-color
-
-      - name: Terraform Plan
-        run: terraform plan -no-color -input=false -out=tfplan
-
-      - name: Terraform Apply
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: terraform apply -auto-approve -input=false tfplan
+        run: terraform validate
 
   code_test:
     needs: terraform-validate-plan-apply
