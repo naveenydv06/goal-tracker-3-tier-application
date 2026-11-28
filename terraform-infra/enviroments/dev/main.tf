@@ -46,7 +46,7 @@ module "iam" {
 
   environment  = var.environment
   project      = var.project
-  secrets_arns = ["*"] # Will be updated after secrets are created
+  secrets_arns = [module.secrets.db_secret_arn]
 
   tags = var.tags
 }
