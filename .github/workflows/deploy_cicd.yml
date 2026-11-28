@@ -21,31 +21,6 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Show OIDC claim details
-        shell: bash
-        run: |
-          TOKEN=$(curl -sS \
-            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-          "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" \
-          | jq -r '.value')
-
-          TOKEN="$TOKEN" node - <<'NODE'
-          const token = process.env.TOKEN;
-          const claims = JSON.parse(
-            Buffer.from(token.split('.')[1], 'base64url').toString()
-          );
-
-          console.log(JSON.stringify({
-            sub: claims.sub,
-            aud: claims.aud,
-            repository: claims.repository,
-            repository_id: claims.repository_id,
-            repository_owner_id: claims.repository_owner_id,
-            ref: claims.ref,
-            event_name: claims.event_name
-          }, null, 2));
-          NODE
-
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -63,24 +38,24 @@ jobs:
 
       - name: Terraform Format
         run: terraform fmt -check -recursive
-        working-directory: terraform
+        working-directory: ./terraform-infra/environments/dev
 
       - name: Terraform Init
         run: terraform init -input=false
-        working-directory: terraform
+        working-directory: ./terraform-infra/environments/dev
 
       - name: Terraform Validate
         run: terraform validate -no-color
-        working-directory: terraform
+        working-directory: ./terraform-infra/environments/dev
 
       - name: Terraform Plan
         run: terraform plan -no-color -input=false -out=tfplan
-        working-directory: terraform
+        working-directory: ./terraform-infra/environments/dev
 
       - name: Terraform Apply
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: terraform apply -auto-approve -input=false tfplan
-        working-directory: terraform
+        working-directory: ./terraform-infra/environments/dev
 
 
   code_test:
