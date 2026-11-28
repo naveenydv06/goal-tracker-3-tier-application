@@ -27,14 +27,12 @@ resource "aws_launch_template" "frontend" {
 
   vpc_security_group_ids = [var.security_group_id]
 
-  user_data = base64encode(templatefile("${path.root}/../../scripts/frontend_user_data.sh", {
-    docker_image         = var.docker_image
-    dockerhub_username   = var.dockerhub_username
-    dockerhub_password   = var.dockerhub_password
-    backend_internal_url = var.backend_internal_url
-    environment          = var.environment
-    project              = var.project
-  }))
+user_data = base64encode(templatefile("${path.root}/../../scripts/frontend_user_data.sh", {
+  docker_image         = var.docker_image
+  backend_internal_url = var.backend_internal_url
+  environment          = var.environment
+  project              = var.project
+}))
 
   block_device_mappings {
     device_name = "/dev/xvda"

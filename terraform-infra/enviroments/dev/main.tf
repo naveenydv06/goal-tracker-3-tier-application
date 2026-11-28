@@ -151,9 +151,7 @@ module "frontend_asg" {
   max_size             = var.frontend_max_size
   desired_capacity     = var.frontend_desired_capacity
 
-  docker_image         = var.frontend_docker_image
-  dockerhub_username   = var.dockerhub_username
-  dockerhub_password   = var.dockerhub_password
+  docker_image = "${module.public_ecr.repository_uri}:frontend-latest"
   backend_internal_url = "http://${module.internal_alb.alb_dns_name}"
 
   tags = var.tags
@@ -179,9 +177,7 @@ module "backend_asg" {
   max_size             = var.backend_max_size
   desired_capacity     = var.backend_desired_capacity
 
-  docker_image       = var.backend_docker_image
-  dockerhub_username = var.dockerhub_username
-  dockerhub_password = var.dockerhub_password
+  docker_image = "${module.public_ecr.repository_uri}:backend-latest"
   db_secret_arn      = module.secrets.db_secret_arn
 
   tags = var.tags

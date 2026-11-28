@@ -44,15 +44,14 @@ output "db_secret_name" {
   value       = module.secrets.db_secret_name
 }
 
-# Docker Configuration Outputs
 output "frontend_docker_image" {
-  description = "Frontend Docker image name"
-  value       = var.frontend_docker_image
+  description = "Frontend ECR Public Docker image"
+  value       = "${module.public_ecr.repository_uri}:frontend-latest"
 }
 
 output "backend_docker_image" {
-  description = "Backend Docker image name"
-  value       = var.backend_docker_image
+  description = "Backend ECR Public Docker image"
+  value       = "${module.public_ecr.repository_uri}:backend-latest"
 }
 
 # ASG Outputs
