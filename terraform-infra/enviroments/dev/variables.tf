@@ -117,8 +117,8 @@ variable "backend_instance_type" {
 }
 
 #variable "user_data" {
- # description = "EC2 instance bootstrap script"
- # type        = string
+# description = "EC2 instance bootstrap script"
+# type        = string
 #}
 
 variable "backend_min_size" {
