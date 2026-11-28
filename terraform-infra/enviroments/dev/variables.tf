@@ -88,8 +88,8 @@ variable "frontend_instance_type" {
 }
 
 #variable "user_data" {
- # description = "EC2 instance bootstrap script"
- # type        = string
+# description = "EC2 instance bootstrap script"
+# type        = string
 #}
 
 variable "frontend_min_size" {
