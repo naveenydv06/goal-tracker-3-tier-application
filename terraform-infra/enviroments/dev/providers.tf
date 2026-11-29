@@ -13,7 +13,7 @@ terraform {
   }
 
   S3 backend for remote state
-   backend "s3" {
+  backend "s3" {
     bucket       = "goal-tracker-terraform-state-410247952638-us-east-1"
     key          = "goal-tracker/dev/terraform.tfstate"
     region       = "us-east-1"
