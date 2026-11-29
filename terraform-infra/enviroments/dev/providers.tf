@@ -12,14 +12,14 @@ terraform {
     }
   }
 
-  # Uncomment to use S3 backend for remote state
-  # backend "s3" {
-  #   bucket         = "your-terraform-state-bucket"
-  #   key            = "goal-tracker/dev/terraform.tfstate"
-  #   region         = "us-east-1"
-  #   encrypt        = true
-  #   dynamodb_table = "terraform-state-lock"
-  # }
+  S3 backend for remote state
+   backend "s3" {
+    bucket       = "goal-tracker-terraform-state-410247952638-us-east-1"
+    key          = "goal-tracker/dev/terraform.tfstate"
+    region       = "us-east-1"
+    encrypt      = true
+    use_lockfile = true
+   }
 }
 
 provider "aws" {
