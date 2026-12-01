@@ -1,4 +1,4 @@
-﻿{
+{
     "Version":  "2012-10-17",
     "Statement":  [
                       {
@@ -193,48 +193,6 @@
                                          "sts:GetCallerIdentity"
                                      ],
                           "Resource":  "*"
-                      },
-                      {
-                          "Effect":  "Allow",
-                          "Sid":  "EC2ElasticIPManagement",
-                          "Resource":  "*",
-                          "Action":  [
-                                         "ec2:AllocateAddress",
-                                         "ec2:ReleaseAddress"
-                                     ]
-                      },
-                      {
-                          "Effect":  "Allow",
-                          "Sid":  "CloudWatchAlarmManagement",
-                          "Resource":  "*",
-                          "Action":  [
-                                         "cloudwatch:PutMetricAlarm",
-                                         "cloudwatch:DescribeAlarms",
-                                         "cloudwatch:DeleteAlarms"
-                                     ]
-                      },
-                      {
-                          "Effect":  "Allow",
-                          "Sid":  "IAMInstanceProfileTagging",
-                          "Resource":  "*",
-                          "Action":  [
-                                         "iam:TagInstanceProfile",
-                                         "iam:UntagInstanceProfile"
-                                     ]
-                      },
-                      {
-                          "Effect":  "Allow",
-                          "Sid":  "ECRPublicRepositoryManagement",
-                          "Resource":  "*",
-                          "Action":  [
-                                         "ecr-public:CreateRepository",
-                                         "ecr-public:DescribeRepositories",
-                                         "ecr-public:DeleteRepository",
-                                         "ecr-public:TagResource",
-                                         "ecr-public:UntagResource",
-                                         "ecr-public:GetRepositoryCatalogData",
-                                         "ecr-public:PutRepositoryCatalogData"
-                                     ]
                       },
                       {
                           "Effect":  "Allow",
