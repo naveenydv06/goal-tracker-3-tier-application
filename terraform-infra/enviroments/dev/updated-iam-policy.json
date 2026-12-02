@@ -203,37 +203,36 @@
                           "Resource":  "arn:aws:secretsmanager:us-east-1:410247952638:secret:dev-goal-tracker-db-credentials-*"
                       },
                       {
-                          "Effect":  "Allow",
                           "Sid":  "EC2ElasticIPManagement",
-                          "Resource":  "*",
+                          "Effect":  "Allow",
                           "Action":  [
                                          "ec2:AllocateAddress",
                                          "ec2:ReleaseAddress"
-                                     ]
+                                     ],
+                          "Resource":  "*"
                       },
                       {
-                          "Effect":  "Allow",
                           "Sid":  "CloudWatchAlarmManagement",
-                          "Resource":  "*",
+                          "Effect":  "Allow",
                           "Action":  [
                                          "cloudwatch:PutMetricAlarm",
                                          "cloudwatch:DescribeAlarms",
                                          "cloudwatch:DeleteAlarms"
-                                     ]
+                                     ],
+                          "Resource":  "*"
                       },
                       {
-                          "Effect":  "Allow",
                           "Sid":  "IAMInstanceProfileTagging",
-                          "Resource":  "*",
+                          "Effect":  "Allow",
                           "Action":  [
                                          "iam:TagInstanceProfile",
                                          "iam:UntagInstanceProfile"
-                                     ]
+                                     ],
+                          "Resource":  "*"
                       },
                       {
-                          "Effect":  "Allow",
                           "Sid":  "ECRPublicRepositoryManagement",
-                          "Resource":  "*",
+                          "Effect":  "Allow",
                           "Action":  [
                                          "ecr-public:CreateRepository",
                                          "ecr-public:DescribeRepositories",
@@ -242,6 +241,49 @@
                                          "ecr-public:UntagResource",
                                          "ecr-public:GetRepositoryCatalogData",
                                          "ecr-public:PutRepositoryCatalogData"
+                                     ],
+                          "Resource":  "*"
+                      },
+                      {
+                          "Sid":  "EC2AddressAndNatGatewayManagement",
+                          "Effect":  "Allow",
+                          "Action":  [
+                                         "ec2:AssociateAddress",
+                                         "ec2:DisassociateAddress",
+                                         "ec2:DescribeAddresses",
+                                         "ec2:CreateNatGateway",
+                                         "ec2:DeleteNatGateway",
+                                         "ec2:DescribeNatGateways",
+                                         "ec2:DescribeNetworkInterfaces",
+                                         "ec2:CreateTags",
+                                         "ec2:DeleteTags"
+                                     ],
+                          "Resource":  "*"
+                      },
+                      {
+                          "Sid":  "CloudWatchAlarmTagRead",
+                          "Effect":  "Allow",
+                          "Action":  [
+                                         "cloudwatch:ListTagsForResource"
+                                     ],
+                          "Resource":  "*"
+                      },
+                      {
+                          "Sid":  "ECRPublicTagRead",
+                          "Effect":  "Allow",
+                          "Action":  [
+                                         "ecr-public:ListTagsForResource"
+                                     ],
+                          "Resource":  "*"
+                      },
+                      {
+                          "Effect":  "Allow",
+                          "Sid":  "IAMSecretsManagerPolicyTagging",
+                          "Resource":  "arn:aws:iam::410247952638:policy/dev-goal-tracker-secrets-manager-policy",
+                          "Action":  [
+                                         "iam:TagPolicy",
+                                         "iam:UntagPolicy",
+                                         "iam:ListPolicyTags"
                                      ]
                       }
                   ]
