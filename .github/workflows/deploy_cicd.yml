@@ -128,12 +128,6 @@ jobs:
           REGISTRY: ${{ steps.ecr-login.outputs.registry }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
-
-      - name: Tag Docker Images
-        env:
-          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
-          IMAGE_TAG: ${{ github.sha }}
-        run: |
           docker tag goal-tracker-frontend:v1 \
             "$REGISTRY/$ECR_REPOSITORY:frontend-$IMAGE_TAG"
 

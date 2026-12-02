@@ -3,7 +3,7 @@ services:
     build:
       context: ../frontend
       dockerfile: Dockerfile
-    image: goal-tracker-forntend:v1
+    image: goal-tracker-frontend:v1
     container_name: goal-tracker-frontend
     ports:
       - "3000:3000"
