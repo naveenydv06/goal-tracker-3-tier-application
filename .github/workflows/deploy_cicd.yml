@@ -70,6 +70,11 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@v0.3.1
+        with:
+         version: latest
+
       - name: Trivy FS Scan
         uses: aquasecurity/trivy-action@v0.28.0
         with:
