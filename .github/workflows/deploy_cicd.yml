@@ -114,9 +114,11 @@ jobs:
       - name: Verify AWS Authentication
         run: aws sts get-caller-identity
 
-      - name: Login to Amazon ECR
+      - name: Login to Amazon ECR Public
         id: ecr-login
         uses: aws-actions/amazon-ecr-login@v2
+        with:
+          registry-type: public
 
       - name: Build Docker Images
         run: |
@@ -126,21 +128,20 @@ jobs:
       - name: Tag Docker Images
         env:
           REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          ECR_REPOSITORY: goal-tracker-3-tier-application
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          # SHA-based tags
           docker tag goal-tracker-frontend:v1 \
-            "$REGISTRY/$ECR_REPOSITORY:frontend-$IMAGE_TAG"
+            "$REGISTRY/$REGISTRY_ALIAS/$ECR_REPOSITORY:frontend-$IMAGE_TAG"
 
           docker tag goal-tracker-backend:v1 \
-            "$REGISTRY/$ECR_REPOSITORY:backend-$IMAGE_TAG"
+            "$REGISTRY/$REGISTRY_ALIAS/$ECR_REPOSITORY:backend-$IMAGE_TAG"
 
-          # Stable version tags
           docker tag goal-tracker-frontend:v1 \
-            "$REGISTRY/$ECR_REPOSITORY:frontend-v1"
+            "$REGISTRY/$REGISTRY_ALIAS/$ECR_REPOSITORY:frontend-v1"
 
           docker tag goal-tracker-backend:v1 \
-            "$REGISTRY/$ECR_REPOSITORY:backend-v1"
+            "$REGISTRY/$REGISTRY_ALIAS/$ECR_REPOSITORY:backend-v1"
 
       - name: Push Docker Images to ECR
         env:
