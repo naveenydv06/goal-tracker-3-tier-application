@@ -75,15 +75,16 @@ jobs:
         with:
          version: latest
 
-      - name: Trivy FS Scan
-        uses: aquasecurity/trivy-action@v0.28.0
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
           format: table
-          exit-code: "1"
+          severity: HIGH,CRITICAL
           ignore-unfixed: true
-          severity: CRITICAL,HIGH
+          exit-code: 1
+          skip-setup-trivy: true
 
       - name: Gitleaks Scan
         uses: gitleaks/gitleaks-action@v2
