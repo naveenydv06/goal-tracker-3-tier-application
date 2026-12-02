@@ -125,33 +125,33 @@ jobs:
           docker compose -f ./docker-local-deployment/docker-compose.yml build
 
         
+
       - name: Tag Docker Images
         env:
           REGISTRY: ${{ steps.ecr-login.outputs.registry }}
-          REGISTRY_ALIAS: u6r2h0x3
           ECR_REPOSITORY: goal-tracker-3-tier-application
           IMAGE_TAG: ${{ github.sha }}
         run: |
           docker tag goal-tracker-frontend:v1 \
-            "$REGISTRY/$REGISTRY_ALIAS/$ECR_REPOSITORY:frontend-$IMAGE_TAG"
+            "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:frontend-$IMAGE_TAG"
 
           docker tag goal-tracker-backend:v1 \
-            "$REGISTRY/$REGISTRY_ALIAS/$ECR_REPOSITORY:backend-$IMAGE_TAG"
+            "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:backend-$IMAGE_TAG"
 
           docker tag goal-tracker-frontend:v1 \
-            "$REGISTRY/$REGISTRY_ALIAS/$ECR_REPOSITORY:frontend-v1"
+            "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:frontend-v1"
 
           docker tag goal-tracker-backend:v1 \
-            "$REGISTRY/$REGISTRY_ALIAS/$ECR_REPOSITORY:backend-v1"
+            "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:backend-v1"
+
 
       - name: Push Docker Images to ECR Public
         env:
           REGISTRY: ${{ steps.ecr-login.outputs.registry }}
-          REGISTRY_ALIAS: u6r2h0x3
           ECR_REPOSITORY: goal-tracker-3-tier-application
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker push "$REGISTRY/$REGISTRY_ALIAS/$ECR_REPOSITORY:frontend-$IMAGE_TAG"
-          docker push "$REGISTRY/$REGISTRY_ALIAS/$ECR_REPOSITORY:backend-$IMAGE_TAG"
-          docker push "$REGISTRY/$REGISTRY_ALIAS/$ECR_REPOSITORY:frontend-v1"
-          docker push "$REGISTRY/$REGISTRY_ALIAS/$ECR_REPOSITORY:backend-v1"
+          docker push "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:frontend-$IMAGE_TAG"
+          docker push "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:backend-$IMAGE_TAG"
+          docker push "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:frontend-v1"
+          docker push "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:backend-v1"
