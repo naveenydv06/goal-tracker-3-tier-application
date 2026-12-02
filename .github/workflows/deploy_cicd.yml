@@ -128,16 +128,16 @@ jobs:
           REGISTRY: ${{ steps.ecr-login.outputs.registry }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker tag goal-tracker-frontend:latest \
+          docker tag goal-tracker-frontend:v1 \
             "$REGISTRY/$ECR_REPOSITORY:frontend-$IMAGE_TAG"
 
-          docker tag goal-tracker-backend:latest \
+          docker tag goal-tracker-backend:v1 \
             "$REGISTRY/$ECR_REPOSITORY:backend-$IMAGE_TAG"
 
-          docker tag goal-tracker-frontend:latest \
+          docker tag goal-tracker-frontend:v1 \
             "$REGISTRY/$ECR_REPOSITORY:frontend:v1"
 
-          docker tag goal-tracker-backend:latest \
+          docker tag goal-tracker-backend:v1 \
             "$REGISTRY/$ECR_REPOSITORY:backend:v1"
 
       - name: Push Docker Images to ECR
