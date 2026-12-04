@@ -1,969 +1,519 @@
-# Goal Tracker 3-Tier Application
-
-## AWS Deployment, Terraform Infrastructure & CI/CD Engineering Report
-
-**Project:** Goal Tracker -- 3-Tier Web Application\
-**Repository:** `naveenydv06/goal-tracker-3-tier-application`\
-**Cloud Provider:** Amazon Web Services (AWS)\
-**Infrastructure as Code:** Terraform\
-**CI/CD:** GitHub Actions\
-**Containerization:** Docker\
-**Backend:** Go\
-**Frontend:** Node.js\
-**Database:** PostgreSQL\
-**AWS Region:** `us-east-1`
-
-------------------------------------------------------------------------
-
-# 1. Executive Summary
-
-The Goal Tracker project demonstrates the deployment of a containerized,
-three-tier web application on AWS using Terraform and GitHub Actions.
-
-The objective was to build an automated deployment pipeline that
-provisions the infrastructure, builds and scans application containers,
-publishes Docker images, and deploys the application using AWS
-resources.
-
-The project involved several practical engineering challenges:
-
--   Designing and provisioning a multi-tier AWS network.
--   Organizing infrastructure into reusable Terraform modules.
--   Managing Terraform remote state through Amazon S3.
--   Configuring GitHub Actions authentication using AWS IAM OIDC.
--   Resolving IAM permission and policy errors.
--   Building Go and Node.js Docker images.
--   Publishing images to Amazon ECR Public.
--   Configuring Application Load Balancers and Auto Scaling Groups.
--   Troubleshooting EC2 bootstrap, Docker installation, and application
-    health checks.
--   Handling existing infrastructure, Terraform imports, duplicate
-    resources, and cleanup.
-
-The project provided hands-on experience with real infrastructure
-deployment problems rather than only a theoretical DevOps
-implementation.
-
-# 2. Application Architecture
-
-## 2.1 Application layers
-
-The application consists of three primary layers.
-
-### Frontend layer
-
--   Node.js application.
--   Runs inside a Docker container.
--   Exposed on port `3000`.
--   Deployed through an EC2 Auto Scaling Group.
--   Receives external requests through the public Application Load
-    Balancer.
-
-### Backend layer
-
--   Go application.
--   Runs inside a Docker container.
--   Exposed on port `8080`.
--   Deployed through a separate EC2 Auto Scaling Group.
--   Receives application requests through an internal Application Load
-    Balancer.
-
-### Database layer
-
--   Amazon RDS PostgreSQL.
--   Database name: `goalsdb`.
--   Located in private database subnets.
--   Database credentials managed through AWS Secrets Manager.
-
-## 2.2 AWS infrastructure
-
-  -----------------------------------------------------------------------
-  AWS service                         Purpose
-  ----------------------------------- -----------------------------------
-  Amazon VPC                          Isolated network environment
-
-  Public subnets                      Public-facing infrastructure and
-                                      load balancers
-
-  Frontend subnets                    Frontend EC2 instances
-
-  Backend subnets                     Backend EC2 instances
-
-  Database subnets                    Private database infrastructure
-
-  Internet Gateway                    Internet connectivity for public
-                                      subnets
-
-  NAT Gateway                         Outbound internet connectivity for
-                                      private resources
-
-  Application Load Balancer           External and internal traffic
-                                      distribution
-
-  EC2 Auto Scaling Groups             Application instance management
-
-  Amazon RDS                          PostgreSQL database
-
-  AWS Secrets Manager                 Database credentials
-
-  Amazon ECR Public                   Docker image repository
-
-  AWS IAM                             Access control and service
-                                      permissions
-
-  AWS Systems Manager                 Instance management without SSH
-
-  Amazon CloudWatch                   Monitoring and logs
-
-  Amazon S3                           Terraform remote state storage
-  -----------------------------------------------------------------------
-
-## 2.3 Network design
-
-The VPC uses the CIDR range:
-
-`10.0.0.0/16`
-
-The subnet design is divided by application tier and availability zone.
-
-  Tier       Subnet CIDR
-  ---------- ----------------
-  Public     `10.0.1.0/24`
-  Public     `10.0.2.0/24`
-  Frontend   `10.0.11.0/24`
-  Frontend   `10.0.12.0/24`
-  Backend    `10.0.21.0/24`
-  Backend    `10.0.22.0/24`
-  Database   `10.0.31.0/24`
-  Database   `10.0.32.0/24`
-
-Two Availability Zones were configured: `us-east-1a` and `us-east-1b`.
-
-The intended traffic flow:
-
-Internet → Public ALB → Frontend EC2 → Internal ALB → Backend EC2 → RDS
-PostgreSQL.
-
-The frontend and backend are independently deployed, allowing separate
-scaling and management.
-
-## 2.4 Terraform module structure
-
-The infrastructure was divided into reusable modules.
-
-  Module              Responsibility
-  ------------------- ------------------------------------------------
-  `vpc`               VPC, subnets, routes, NAT and Internet Gateway
-  `alb`               Public and internal load balancers
-  `frontend-asg`      Frontend launch template and Auto Scaling
-  `backend-asg`       Backend launch template and Auto Scaling
-  `bastion`           Administrative access infrastructure
-  `iam`               IAM roles, policies and instance profiles
-  `rds`               PostgreSQL database resources
-  `secrets`           Secrets Manager integration
-  `security-groups`   Network access rules
-  `public_ecr`        ECR Public repository
-
-Terraform root configuration:
-
-`terraform-infra/enviroments/dev`
-
-Note: `enviroments` is the actual directory spelling used in this
-project.
-
-# 3. CI/CD Pipeline
-
-The GitHub Actions pipeline was designed to automate infrastructure and
-application deployment.
-
-## 3.1 Infrastructure pipeline
-
-The Terraform workflow includes:
-
-1.  Checkout repository.
-2.  Configure AWS credentials through GitHub OIDC.
-3.  Install the required Terraform version.
-4.  Initialize Terraform.
-5.  Format-check Terraform files.
-6.  Validate Terraform configuration.
-7.  Generate a Terraform plan.
-8.  Apply infrastructure changes through the intended deployment
-    process.
-
-The infrastructure uses a remote S3 backend.
-
-## 3.2 Application pipeline
-
-The application workflow includes:
-
-1.  Checkout application repository.
-2.  Build frontend and backend Docker images.
-3.  Run security scanning using Trivy.
-4.  Authenticate with Amazon ECR Public.
-5.  Tag Docker images.
-6.  Push images to ECR Public.
-
-The repository URI:
-
-`public.ecr.aws/u6r2h0x3/goal-tracker-3-tier-application`
-
-The application image naming convention includes frontend and backend
-tags, including versioned and commit-specific tags.
-
-Example:
-
--   `frontend-v1`
--   `backend-v1`
--   `frontend-<commit-sha>`
--   `backend-<commit-sha>`
-
-The EC2 launch configuration is intended to retrieve the public images
-and run the containers.
-
-# 4. Issues Faced and How They Were Addressed
-
-## Issue 1: Terraform module paths were not resolved in GitHub Actions
-
-**Error encountered:**
-
-Terraform reported that module directories were unreadable, including
-the `modules` directory and the `public_ecr` module source.
-
-**Root cause:**
-
-The module paths and repository structure were not being resolved
-correctly by the CI runner.
-
-**Resolution:**
-
--   Inspected the repository directory structure.
--   Verified that the Terraform module directories were tracked in Git.
--   Checked the module source paths in the root Terraform configuration.
--   Corrected the module references and ensured the module directories
-    were committed.
-
-**Learning:** Terraform module source paths must be valid relative to
-the calling module, and all required module files must be present in the
-CI checkout.
-
-## Issue 2: Terraform version mismatch
-
-**Error encountered:**
-
-The configuration required Terraform `>= 1.13`, while the GitHub Actions
-runner was using Terraform `1.9.8`.
-
-**Root cause:**
-
-The Terraform version installed by the workflow did not satisfy the
-configuration's version constraint.
-
-**Resolution:**
-
-Updated the GitHub Actions Terraform setup to use a compatible version.
-
-**Learning:** Terraform versions should be explicitly pinned in CI/CD so
-that local and remote execution use compatible tooling.
-
-## Issue 3: Terraform formatting failed
-
-**Error encountered:**
-
-`terraform fmt -check -recursive` returned exit code 3 and identified
-formatting issues in `variables.tf`.
-
-**Root cause:**
-
-The Terraform source files did not conform to Terraform's standard
-formatting.
-
-**Resolution:**
-
--   Ran `terraform fmt -recursive`.
--   Reviewed the modified files.
--   Committed the formatted configuration.
--   Re-ran the workflow.
-
-**Learning:** Formatting should be part of the CI pipeline to catch
-configuration inconsistencies before planning or applying
-infrastructure.
-
-## Issue 4: Invalid Terraform backend syntax
-
-**Error encountered:**
-
-Terraform reported:
-
-`Error: Invalid block definition`
-
-The error occurred in `providers.tf` around the S3 backend
-configuration.
-
-**Root cause:**
-
-The backend description was written as plain text instead of a Terraform
-comment.
-
-**Resolution:**
-
-Corrected the syntax by using a comment before the backend block.
-
-The intended configuration:
-
-``` hcl
+# Goal Tracker – 3-Tier Application on AWS
+
+A containerized three-tier web application deployed on **Amazon Web Services (AWS)** using **Terraform, Docker, and GitHub Actions**.
+
+The project demonstrates modular Infrastructure as Code (IaC), automated application delivery, AWS networking, container image management, security scanning, and cloud infrastructure operations.
+
+---
+
+## Project Overview
+
+The Goal Tracker application uses a three-tier architecture:
+
+- **Frontend:** Node.js application running in Docker containers.
+- **Backend:** Go application running in Docker containers.
+- **Database:** PostgreSQL hosted on Amazon RDS.
+
+The infrastructure is provisioned using Terraform, while GitHub Actions automates infrastructure deployment and application image delivery.
+
+### Key Highlights
+
+- Three-tier AWS architecture across multiple Availability Zones.
+- Modular Terraform infrastructure.
+- Public and internal Application Load Balancers.
+- Separate frontend and backend EC2 Auto Scaling Groups.
+- Managed PostgreSQL database using Amazon RDS.
+- Docker-based application deployment.
+- Amazon ECR Public for container image storage.
+- GitHub Actions CI/CD automation.
+- AWS authentication through GitHub Actions OIDC.
+- Trivy security scanning.
+- AWS Secrets Manager for database credentials.
+- AWS Systems Manager for instance administration.
+- Amazon S3 remote Terraform state with state locking.
+
+---
+
+## Architecture
+
+The application follows a layered architecture that separates public traffic, application services, and database resources.
+
+```mermaid
+flowchart TB
+    User([Users / Internet])
+
+    subgraph AWS["AWS Cloud"]
+        subgraph VPC["Amazon VPC"]
+            subgraph Public["Public Subnets"]
+                PublicALB["Public Application Load Balancer"]
+            end
+
+            subgraph Frontend["Frontend Subnets"]
+                FrontendASG["Frontend Auto Scaling Group"]
+                FrontendEC2["Node.js Containers"]
+            end
+
+            subgraph Backend["Backend Subnets"]
+                InternalALB["Internal Application Load Balancer"]
+                BackendASG["Backend Auto Scaling Group"]
+                BackendEC2["Go Containers"]
+            end
+
+            subgraph Database["Private Database Subnets"]
+                RDS[("Amazon RDS - PostgreSQL")]
+            end
+        end
+
+        ECR["Amazon ECR Public"]
+        Secrets["AWS Secrets Manager"]
+        SSM["AWS Systems Manager"]
+        CW["Amazon CloudWatch"]
+    end
+
+    User --> PublicALB
+    PublicALB --> FrontendASG
+    FrontendASG --> FrontendEC2
+    FrontendEC2 --> InternalALB
+    InternalALB --> BackendASG
+    BackendASG --> BackendEC2
+    BackendEC2 --> RDS
+
+    ECR -. "Container images" .-> FrontendEC2
+    ECR -. "Container images" .-> BackendEC2
+    Secrets -. "Database credentials" .-> BackendEC2
+    SSM -. "Instance management" .-> FrontendEC2
+    SSM -. "Instance management" .-> BackendEC2
+    CW -. "Monitoring and logs" .-> FrontendEC2
+    CW -. "Monitoring and logs" .-> BackendEC2
+    CW -. "Monitoring" .-> RDS
+```
+
+### Request Flow
+
+1. Users access the application through the public Application Load Balancer.
+2. The public load balancer forwards requests to the frontend tier.
+3. The frontend communicates with the backend through the internal Application Load Balancer.
+4. The backend processes application requests and communicates with PostgreSQL on Amazon RDS.
+5. Application containers retrieve their images from Amazon ECR Public.
+6. AWS services support secrets management, instance administration, and monitoring.
+
+### Infrastructure Design
+
+The VPC is divided into separate subnet tiers across two Availability Zones.
+
+| Layer | AWS resources |
+|---|---|
+| Network | VPC, public and private subnets, route tables, Internet Gateway, NAT Gateway |
+| Frontend | Frontend EC2 Auto Scaling Group |
+| Backend | Backend EC2 Auto Scaling Group |
+| Load balancing | Public and internal Application Load Balancers |
+| Database | Amazon RDS for PostgreSQL |
+| Container registry | Amazon ECR Public |
+| Security | IAM, Security Groups, Secrets Manager |
+| Operations | Systems Manager, CloudWatch |
+| IaC state | Amazon S3 remote backend |
+
+---
+
+## Technology Stack
+
+| Category | Technologies |
+|---|---|
+| Cloud platform | AWS |
+| Frontend | Node.js |
+| Backend | Go |
+| Database | PostgreSQL |
+| Containerization | Docker, Docker Compose |
+| Infrastructure as Code | Terraform |
+| CI/CD | GitHub Actions |
+| Container registry | Amazon ECR Public |
+| Authentication | AWS IAM OIDC |
+| Security scanning | Trivy |
+| Compute | Amazon EC2, Auto Scaling Groups |
+| Load balancing | Application Load Balancer |
+| Database hosting | Amazon RDS |
+| Secrets management | AWS Secrets Manager |
+| Instance management | AWS Systems Manager |
+| Monitoring | Amazon CloudWatch |
+| Remote state | Amazon S3 |
+
+---
+
+## Repository Structure
+
+The project is organized into application, deployment, and infrastructure components.
+
+```text
+goal-tracker-3-tier-application/
+│
+├── frontend/                  # Node.js frontend application
+│
+├── backend/                   # Go backend application
+│
+├── docker-local-deployment/   # Local Docker Compose deployment
+│   └── docker-compose.yml
+│
+├── terraform-infra/
+│   ├── enviroments/
+│   │   └── dev/               # Development environment
+│   │
+│   └── modules/
+│       ├── alb/
+│       ├── backend-asg/
+│       ├── bastion/
+│       ├── frontend-asg/
+│       ├── iam/
+│       ├── public_ecr/
+│       ├── rds/
+│       ├── secrets/
+│       ├── security-groups/
+│       └── vpc/
+│
+└── .github/
+    └── workflows/             # GitHub Actions workflows
+```
+
+*The tree highlights the main project components. Individual configuration files may vary as the project evolves.*
+
+---
+
+## Infrastructure as Code – Terraform
+
+Terraform provisions and manages the AWS infrastructure through reusable modules.
+
+### Terraform Modules
+
+| Module | Responsibility |
+|---|---|
+| `vpc` | VPC, subnet, routing, Internet Gateway and NAT Gateway resources |
+| `alb` | Public and internal Application Load Balancers and target groups |
+| `frontend-asg` | Frontend launch template and Auto Scaling Group |
+| `backend-asg` | Backend launch template and Auto Scaling Group |
+| `rds` | PostgreSQL database infrastructure |
+| `iam` | IAM roles, policies and instance profiles |
+| `secrets` | Secrets Manager integration |
+| `security-groups` | Network traffic access controls |
+| `public_ecr` | Amazon ECR Public repository |
+| `bastion` | Administrative access infrastructure |
+
+### Remote State Management
+
+Terraform state is stored remotely in Amazon S3.
+
+The backend is configured to use S3 state locking through Terraform's `use_lockfile` option.
+
+Example configuration:
+
+```hcl
 terraform {
   backend "s3" {
-    bucket       = "goal-tracker-terraform-state-410247952638-us-east-1"
+    bucket       = "YOUR_TERRAFORM_STATE_BUCKET"
     key          = "goal-tracker/dev/terraform.tfstate"
-    region       = "us-east-1"
+    region       = "YOUR_AWS_REGION"
     encrypt      = true
     use_lockfile = true
   }
 }
 ```
 
-**Learning:** Terraform configuration is strict about HCL syntax.
-Comments must use `#` or `//`, not arbitrary plain text.
+The S3 bucket must be created and secured before initializing this backend. Bucket versioning is recommended for state recovery.
 
-## Issue 5: Terraform state was inconsistent between local and GitHub Actions
+### Common Terraform Commands
 
-**Problem encountered:**
+Run these commands from the repository root in PowerShell:
 
-Infrastructure already existed in AWS, but GitHub Actions attempted to
-create resources that were already present.
+```powershell
+# Format Terraform configuration
+terraform -chdir=terraform-infra/enviroments/dev fmt -recursive
 
-Errors occurred involving:
+# Initialize Terraform
+terraform -chdir=terraform-infra/enviroments/dev init
 
--   Existing Application Load Balancers.
--   Target groups.
--   IAM roles.
--   ECR Public repository.
--   RDS subnet and parameter groups.
--   Secrets Manager secrets.
+# Validate configuration
+terraform -chdir=terraform-infra/enviroments/dev validate
 
-A separate VPC was also created by the CI run.
-
-**Root cause:**
-
-Terraform state was not consistently shared between local execution and
-GitHub Actions.
-
-Terraform uses its state file to understand which real-world resources
-it manages. If two execution environments use different state files,
-they can both attempt to manage or create similar infrastructure.
-
-**Resolution and recovery:**
-
--   Investigated existing AWS resources.
--   Inspected the existing VPC, subnets, security groups and load
-    balancers.
--   Identified stale resource IDs in an older state backup.
--   Avoided blindly restoring the stale state.
--   Imported existing resources into the appropriate Terraform state
-    where needed.
--   Compared Terraform state with the actual AWS infrastructure.
-
-The project subsequently adopted an S3 remote backend with state
-locking.
-
-**Learning:** A shared remote state backend is essential when multiple
-environments, developers or CI runners manage the same infrastructure.
-
-## Issue 6: Duplicate VPCs and orphaned resources
-
-**Problem encountered:**
-
-Multiple project VPCs were found in AWS:
-
--   `vpc-04f5ebca5b4c752f0`
--   `vpc-00eac723a793dcc0f`
--   `vpc-0003451d2b18a57de`
-
-The default VPC was:
-
-`vpc-0f3fa1d33a430a1dd`
-
-**Root cause:**
-
-Different Terraform state contexts attempted to manage the same
-infrastructure independently.
-
-This caused additional resources to be created while existing resources
-were already present.
-
-**Resolution:**
-
--   Inventoried the VPCs and associated resources.
--   Distinguished project-created VPCs from the default VPC.
--   Reconciled Terraform-managed resources.
--   Used Terraform imports and state inspection rather than immediately
-    deleting resources through the console.
--   Preserved the default VPC.
-
-**Learning:** Infrastructure reconciliation requires both AWS resource
-inventory and Terraform state inspection. Resource names alone are not
-sufficient to establish ownership.
-
-## Issue 7: S3 backend access denied
-
-**Error encountered:**
-
-Terraform initialization failed with an S3 `403 AccessDenied` error when
-accessing the remote state object.
-
-The affected backend:
-
--   Bucket: `goal-tracker-terraform-state-410247952638-us-east-1`
--   Key: `goal-tracker/dev/terraform.tfstate`
-
-**Root cause:**
-
-The GitHub Actions IAM role did not have all the required S3 permissions
-to access the state and lock files.
-
-**Resolution:**
-
-The IAM policy was updated to include the appropriate permissions,
-including:
-
--   `s3:ListBucket`
--   `s3:GetBucketLocation`
--   `s3:GetObject`
--   `s3:PutObject`
--   `s3:DeleteObject` where required for state/lock management.
-
-Access to the state object and lockfile was considered separately from
-bucket-level access.
-
-**Learning:** S3 remote state requires both bucket-level and
-object-level permissions. State locking must also be authorized.
-
-## Issue 8: IAM policy JSON syntax errors
-
-**Error encountered:**
-
-The IAM policy contained an invalid nested structure. A second `Version`
-and `Statement` block had been inserted inside the existing `Statement`
-array.
-
-Another policy update also failed because of a missing comma.
-
-**Root cause:**
-
-The IAM policy document did not follow the required JSON structure.
-
-**Resolution:**
-
--   Flattened the policy into one top-level `Version`.
--   Kept all permission statements inside one top-level `Statement`
-    array.
--   Corrected missing commas.
--   Used JSON validation before updating the IAM policy.
-
-Validation command:
-
-``` powershell
-python -m json.tool .\updated-iam-policy.json
+# Review planned infrastructure changes
+terraform -chdir=terraform-infra/enviroments/dev plan
 ```
 
-**Learning:** IAM policy syntax and IAM authorization are separate
-concerns. A policy can be valid JSON but still lack the permissions
-needed by Terraform.
+Infrastructure changes should be reviewed before being applied through the deployment workflow.
 
-## Issue 9: Terraform refresh failed on Secrets Manager permissions
+---
 
-**Error encountered:**
+## CI/CD – GitHub Actions
 
-Terraform failed while reading a Secrets Manager resource policy:
+GitHub Actions automates infrastructure management and application image delivery.
 
-`secretsmanager:GetResourcePolicy AccessDenied`
+### 1. Infrastructure Deployment Pipeline
 
-**Root cause:**
+The infrastructure workflow follows this general process:
 
-The live GitHub Actions IAM inline policy did not contain every
-permission required by the Terraform provider to refresh existing
-resources.
-
-**Resolution approach:**
-
-The missing `secretsmanager:GetResourcePolicy` permission was
-identified, along with other missing permissions in the live policy.
-
-The policy needed to be updated and verified before rerunning Terraform.
-
-**Learning:** Terraform requires read permissions during refresh and
-planning, not just create/update/delete permissions during apply.
-
-## Issue 10: Missing IAM permissions for Terraform resource creation
-
-**Errors encountered:**
-
-Several operations failed due to missing permissions, including:
-
--   `ec2:AllocateAddress`
--   `iam:TagPolicy`
--   `iam:TagInstanceProfile`
--   `ecr-public:CreateRepository`
--   `secretsmanager:GetResourcePolicy`
-
-**Root cause:**
-
-The GitHub Actions role had incomplete permissions for the resources
-managed by the Terraform modules.
-
-**Resolution:**
-
-Reviewed the failed API operations and updated the role's permissions to
-match the required infrastructure operations.
-
-**Learning:** Least-privilege IAM policies should be built around actual
-resource operations. Terraform often needs read, create, update, tagging
-and deletion permissions.
-
-## Issue 11: Docker push failed with HTTP 403
-
-**Error encountered:**
-
-Docker push to the private ECR registry returned `403 Forbidden`.
-
-The attempted registry was:
-
-`410247952638.dkr.ecr.us-east-1.amazonaws.com/goal-tracker-3-tier-application`
-
-**Root cause:**
-
-The repository was actually hosted in Amazon ECR Public, not private
-ECR.
-
-**Resolution:**
-
-Identified the correct public repository:
-
-`public.ecr.aws/u6r2h0x3/goal-tracker-3-tier-application`
-
-Changed the workflow to use ECR Public authentication.
-
-Example:
-
-``` yaml
-- name: Login to Amazon ECR Public
-  uses: aws-actions/amazon-ecr-login@v2
-  with:
-    registry-type: public
+```mermaid
+flowchart TD
+    A["Code pushed to GitHub"] --> B["GitHub Actions"]
+    B --> C["Configure AWS credentials using OIDC"]
+    C --> D["Install Terraform"]
+    D --> E["Terraform Init"]
+    E --> F["Terraform Format and Validate"]
+    F --> G["Terraform Plan"]
+    G --> H{"Plan reviewed and approved?"}
+    H -->|Yes| I["Terraform Apply"]
+    H -->|No| J["Stop deployment"]
+    I --> K["AWS infrastructure updated"]
 ```
 
-**Learning:** Amazon ECR Private and ECR Public use different registry
-endpoints and authentication flows.
+The workflow includes:
 
-## Issue 12: ECR Public authentication failed
+- Repository checkout.
+- AWS authentication using OpenID Connect.
+- Terraform installation and initialization.
+- Formatting and configuration validation.
+- Infrastructure planning.
+- Controlled infrastructure deployment.
 
-**Error encountered:**
+### 2. Application CI/CD Pipeline
 
-The GitHub Actions role could not authenticate with ECR Public because
-it lacked:
+The application workflow automates container build, security scanning, and image publishing.
 
-`ecr-public:GetAuthorizationToken`
-
-**Root cause:**
-
-The IAM role had been configured without all the permissions needed for
-public registry authentication.
-
-**Resolution:**
-
-Identified the required authentication permissions:
-
--   `ecr-public:GetAuthorizationToken`
--   `sts:GetServiceBearerToken`
-
-The image-publishing role also needed the relevant image upload
-permissions.
-
-**Learning:** Container registry authentication is a separate step from
-image upload authorization.
-
-## Issue 13: ECR Public registry alias was missing
-
-**Error encountered:**
-
-The generated Docker image path contained an empty registry alias:
-
-`public.ecr.aws//goal-tracker-3-tier-application`
-
-**Root cause:**
-
-The workflow depended on an unset or unavailable registry alias
-variable.
-
-**Resolution:**
-
-Used the known public registry alias:
-
-`u6r2h0x3`
-
-The image paths were corrected to use:
-
-`$REGISTRY/u6r2h0x3/$ECR_REPOSITORY`
-
-**Learning:** CI/CD variables should be explicitly validated, and
-critical registry identifiers should not silently resolve to empty
-strings.
-
-## Issue 14: Go dependencies and security scanning
-
-**Problem encountered:**
-
-The Go backend dependencies needed security-related updates, and Trivy
-was included in the GitHub Actions workflow.
-
-The project upgraded dependencies including:
-
--   `golang.org/x/crypto`
--   `golang.org/x/net`
--   `golang.org/x/text`
-
-Commands used:
-
-``` powershell
-go get golang.org/x/crypto@v0.55.0
-go get golang.org/x/net@v0.62.0
-go get golang.org/x/text@v0.41.0
-
-go mod tidy
-go test ./...
+```mermaid
+flowchart TD
+    A["Application code pushed"] --> B["GitHub Actions"]
+    B --> C["Checkout repository"]
+    C --> D["Build frontend image"]
+    C --> E["Build backend image"]
+    D --> F["Security scanning"]
+    E --> F
+    F --> G["Authenticate with ECR Public"]
+    G --> H["Tag application images"]
+    H --> I["Push images to ECR Public"]
+    I --> J["Images available for deployment"]
 ```
 
-Later dependency versions reported in the project included:
+### Container Image Tagging
 
--   `golang.org/x/crypto v0.58.0`
--   `golang.org/x/net v0.62.0`
--   `golang.org/x/text v0.43.0`
+The project uses separate frontend and backend image tags.
 
-**Resolution:**
+Example naming convention:
 
--   Updated Go dependencies.
--   Cleaned dependency metadata with `go mod tidy`.
--   Executed Go tests.
--   Used Trivy filesystem scanning to detect HIGH and CRITICAL
-    vulnerabilities.
+| Component | Example tag |
+|---|---|
+| Frontend | `frontend-v1` |
+| Backend | `backend-v1` |
+| Frontend commit build | `frontend-<commit-sha>` |
+| Backend commit build | `backend-<commit-sha>` |
 
-**Learning:** Dependency security should be integrated into CI/CD, and
-dependency updates should be followed by automated tests.
+Commit-specific tags help identify the exact application version associated with a deployment.
 
-## Issue 15: Go Docker build failed because of toolchain mismatch
+### Deployment Flow
 
-**Error encountered:**
+1. Application changes are pushed to GitHub.
+2. GitHub Actions builds the frontend and backend images.
+3. Trivy scans the application files for vulnerabilities.
+4. The workflow authenticates with Amazon ECR Public.
+5. Versioned images are pushed to the container registry.
+6. The EC2 deployment configuration retrieves the required images and starts the application containers.
 
-The backend Dockerfile used:
+---
 
-`golang:1.23-alpine`
+## Security Implementation
 
-However, the backend `go.mod` required:
+Security is considered across infrastructure provisioning, CI/CD, and application deployment.
 
-`go >= 1.26.0`
+| Security area | Implementation |
+|---|---|
+| CI/CD authentication | GitHub Actions OIDC with AWS IAM |
+| AWS permissions | IAM roles and policies |
+| Database credentials | AWS Secrets Manager |
+| Network isolation | Separate application and database subnet tiers |
+| Database access | Restricted through security group rules |
+| Instance administration | AWS Systems Manager |
+| Container security | Trivy vulnerability scanning |
+| Infrastructure state | S3 remote state and locking |
+| Container delivery | Amazon ECR Public |
 
-The Docker build environment was using Go 1.23.12 with
-`GOTOOLCHAIN=local`.
+### GitHub Actions OIDC
 
-**Root cause:**
+The deployment workflow uses OpenID Connect to authenticate with AWS.
 
-The Go version in the Docker builder image did not satisfy the Go
-version required by the application.
+This avoids relying on long-lived AWS access keys stored as GitHub repository secrets.
 
-**Resolution direction:**
+The workflow requires appropriate GitHub Actions permissions, including:
 
-The builder image needed to use a Go version compatible with the backend
-module.
-
-The final Dockerfile version should be verified against the actual Go
-version installed in the successful build pipeline.
-
-**Learning:** Local Go versions and Docker builder versions must be
-compatible with the application's `go.mod` requirements.
-
-## Issue 16: EC2 instances were not serving frontend traffic
-
-**Problem encountered:**
-
-The public ALB returned:
-
-`502 Bad Gateway`
-
-Target health checks showed:
-
--   Frontend targets on port `3000`: unhealthy.
--   Backend target on port `8080`: one unhealthy and one draining.
-
-Both target groups used:
-
--   Health check protocol: HTTP.
--   Health check path: `/health`.
--   Success codes: `200-299`.
-
-**Investigation:**
-
-Used AWS CLI to inspect target health:
-
-``` powershell
-aws elbv2 describe-target-health `
-  --target-group-arn "<target-group-arn>" `
-  --region us-east-1 `
-  --output table
+```yaml
+permissions:
+  id-token: write
+  contents: read
 ```
 
-Checked SSM connectivity:
+The AWS IAM trust policy should restrict which GitHub repository and branch or environment can assume the deployment role.
 
-``` powershell
-aws ssm describe-instance-information `
-  --filters "Key=InstanceIds,Values=i-0e08168eb9c5592d6,i-00cb750ccf2dc30ab" `
-  --region us-east-1
+### Trivy Security Scanning
+
+Trivy is integrated into the application workflow to identify vulnerabilities in application dependencies and files.
+
+The pipeline can be configured to fail when findings meet the selected severity threshold.
+
+Security scanning should be treated as an ongoing process: findings need to be reviewed, fixed where appropriate, and retested.
+
+---
+
+## Running the Application Locally
+
+Docker Compose is used for local containerized deployment.
+
+### Prerequisites
+
+- Docker Desktop
+- Docker Compose
+- Git
+
+### Clone the Repository
+
+```bash
+git clone https://github.com/naveenydv06/goal-tracker-3-tier-application.git
+
+cd goal-tracker-3-tier-application
 ```
 
-Both frontend instances were online in Systems Manager.
+### Build the Application Containers
 
-Then executed a remote Docker inspection command through SSM.
-
-**Error discovered:**
-
-``` text
-sudo: docker: command not found
+```bash
+docker compose -f docker-local-deployment/docker-compose.yml build
 ```
 
-This showed that Docker was not available on either frontend EC2
-instance.
+### Start the Application
 
-**Root cause identified:**
-
-The frontend instances did not have a usable Docker installation,
-meaning the expected frontend containers could not be started through
-Docker.
-
-**Learning:**
-
-An EC2 instance being healthy at the operating-system or SSM level does
-not mean that the application is running.
-
-The EC2 bootstrap process, Docker installation, ECR image pull,
-container startup and ALB health checks must all be verified
-independently.
-
-## Issue 17: Terraform destroy failed due to IAM policy permissions
-
-**Error encountered:**
-
-``` text
-iam:ListPolicyVersions AccessDenied
+```bash
+docker compose -f docker-local-deployment/docker-compose.yml up -d
 ```
 
-**Root cause:**
+### Check Running Containers
 
-The GitHub Actions role did not have permission to list versions of the
-managed IAM policy.
-
-**Resolution proposed:**
-
-Add the required IAM policy inspection and deletion permissions to the
-GitHub Actions role.
-
-**Learning:**
-
-Terraform destroy requires read permissions as well as delete
-permissions. The provider may need to inspect resource metadata and
-versions before deletion.
-
-## Issue 18: ECR Public repository deletion failed
-
-**Error encountered:**
-
-``` text
-RepositoryNotEmptyException
+```bash
+docker ps
 ```
 
-**Root cause:**
+### View Container Logs
 
-The ECR Public repository still contained Docker images.
-
-AWS does not allow a non-empty ECR repository to be deleted.
-
-**Resolution proposed:**
-
-Add a pre-destroy GitHub Actions step to:
-
-1.  List ECR Public image digests.
-2.  Delete the image digests.
-3.  Run `terraform destroy`.
-4.  Allow Terraform to delete the now-empty repository.
-
-**Learning:**
-
-Resource dependencies and deletion order matter during infrastructure
-teardown.
-
-# 5. Important Terraform State and Infrastructure Lessons
-
-The most important infrastructure lesson from this project was the
-relationship between Terraform state and real AWS resources.
-
-Terraform does not automatically know that an AWS resource belongs to a
-particular configuration simply because its name matches.
-
-It tracks managed resources through state.
-
-The project encountered duplicate infrastructure because different
-execution environments were not consistently using the same state.
-
-The final intended backend configuration was:
-
-``` hcl
-terraform {
-  backend "s3" {
-    bucket       = "goal-tracker-terraform-state-410247952638-us-east-1"
-    key          = "goal-tracker/dev/terraform.tfstate"
-    region       = "us-east-1"
-    encrypt      = true
-    use_lockfile = true
-  }
-}
+```bash
+docker compose -f docker-local-deployment/docker-compose.yml logs -f
 ```
 
-Key lessons:
+### Stop the Application
 
--   Use one shared remote state for the same environment.
--   Enable state locking.
--   Never commit Terraform state files to Git.
--   Never delete the state file as a way of cleaning up infrastructure.
--   Import existing resources when bringing unmanaged resources under
-    Terraform.
--   Review `terraform plan` before applying changes.
--   Distinguish resources managed by Terraform from manually created or
-    orphaned resources.
+```bash
+docker compose -f docker-local-deployment/docker-compose.yml down
+```
 
-# 6. What the Project Demonstrates Technically
+Refer to the Docker Compose configuration for the application's local ports, environment variables, and service dependencies.
 
-The project demonstrates the following practical DevOps skills:
+---
 
-  Skill             Demonstration
-  ----------------- -----------------------------------------
-  Terraform         Modular infrastructure provisioning
-  AWS networking    VPC, subnet and routing design
-  AWS IAM           Role and policy management
-  OIDC              Keyless GitHub-to-AWS authentication
-  S3 backend        Remote Terraform state
-  Docker            Application containerization
-  Go                Backend build and dependency management
-  Node.js           Frontend deployment
-  ECR Public        Container image publishing
-  GitHub Actions    CI/CD automation
-  Trivy             Vulnerability scanning
-  ALB               Application traffic distribution
-  ASG               Application instance scaling
-  RDS               Managed PostgreSQL
-  Secrets Manager   Secure database credentials
-  SSM               Remote EC2 administration
-  CloudWatch        Monitoring and logs
+## Deployment Prerequisites
 
-# 7. Improvements Recommended for the Next Iteration
+Before deploying the infrastructure, ensure the following are available:
 
-These are improvements worth implementing or demonstrating before
-presenting the project as production-ready.
+- An AWS account with the required permissions.
+- Terraform installed locally or through GitHub Actions.
+- AWS CLI configured for authorized local operations.
+- A GitHub repository containing the application and Terraform configuration.
+- An AWS IAM OIDC identity provider and appropriately scoped deployment role.
+- A pre-created S3 bucket for Terraform remote state.
+- An Amazon ECR Public repository.
+- GitHub Actions workflows configured with the required non-sensitive variables and permissions.
 
-## 7.1 Separate CI and CD workflows
+**Important:** Do not commit AWS credentials, account-specific IAM ARNs, Terraform state files, database passwords, private keys, or other secrets to the repository.
 
-Keep application build and security scanning separate from
-infrastructure provisioning.
+Use GitHub secrets, protected environment variables, AWS IAM, and AWS Secrets Manager where appropriate.
 
-A recommended structure:
+---
 
--   `application-ci.yml`
--   `application-cd.yml`
--   `terraform-plan.yml`
--   `terraform-apply.yml`
--   `terraform-destroy.yml`
+## Engineering Challenges and Lessons Learned
 
-## 7.2 Add Terraform plan approval
+Building and deploying the project involved resolving practical infrastructure and CI/CD challenges.
 
-Use a reviewed Terraform plan and a protected GitHub Environment for
-production deployment.
+| Challenge | Engineering lesson |
+|---|---|
+| Terraform module path and version issues | Keep module references and tool versions consistent across local and CI environments. |
+| Remote state access failures | Configure S3 bucket-level, object-level, and lockfile permissions correctly. |
+| Duplicate infrastructure resources | Reconcile Terraform state with existing AWS resources before applying changes. |
+| IAM permission errors | Understand the read, create, update, tagging, and delete permissions required by Terraform. |
+| ECR Private vs. ECR Public authentication | Use the correct registry endpoint and authentication flow. |
+| Registry alias configuration | Validate CI/CD variables before constructing image names. |
+| Go toolchain mismatch | Keep the Docker builder version compatible with the application's Go requirements. |
+| EC2 bootstrap and Docker installation | Verify instance initialization, container startup, and deployment logs. |
+| ALB target health failures | Check application availability, health endpoints, target ports, and security group rules. |
+| Terraform destroy dependencies | Understand resource dependencies and cleanup requirements before infrastructure teardown. |
 
-Do not automatically apply every infrastructure change without reviewing
-its impact.
+These challenges provided practical experience with troubleshooting distributed infrastructure, CI/CD permissions, container deployment, and Terraform state management.
 
-## 7.3 Improve EC2 bootstrap reliability
+---
 
-The EC2 launch template should:
+## Future Improvements
 
--   Install Docker.
--   Enable and start the Docker service.
--   Authenticate to ECR Public where needed.
--   Pull the expected application image.
--   Start the container.
--   Configure container restart behavior.
--   Write bootstrap logs.
--   Report failures clearly.
+Potential enhancements for future iterations include:
 
-Validate user-data execution through cloud-init logs.
+- Implement automated application deployment with health-based verification.
+- Introduce a rollback strategy for unsuccessful releases.
+- Add Terraform plan approval using protected GitHub Environments.
+- Add CloudWatch alarms for ALB, EC2, Auto Scaling, and RDS.
+- Publish Trivy scan results in GitHub Security.
+- Add automated backend unit and integration tests.
+- Add frontend automated tests.
+- Introduce infrastructure and container image policy checks.
+- Improve deployment observability and centralized logging.
+- Evaluate a managed container orchestration platform as a future architecture enhancement.
 
-## 7.4 Add application health endpoints
+These are planned improvements, not claims about features already implemented.
 
-The frontend and backend should expose health endpoints that return HTTP
-200 when the application is ready.
+---
 
-For example:
+## Key Learning Outcomes
 
-`GET /health`
+Through this project, I gained practical experience in:
 
-Ensure the target-group health-check path matches the actual application
-endpoint.
+- Designing and deploying multi-tier AWS infrastructure.
+- Building reusable Terraform modules.
+- Managing Terraform state with Amazon S3 and state locking.
+- Configuring AWS IAM permissions and GitHub OIDC authentication.
+- Building and publishing Docker images.
+- Automating application delivery with GitHub Actions.
+- Integrating vulnerability scanning into CI/CD.
+- Configuring Application Load Balancers and Auto Scaling Groups.
+- Deploying applications on EC2.
+- Managing PostgreSQL infrastructure with Amazon RDS.
+- Using AWS Secrets Manager and Systems Manager.
+- Troubleshooting infrastructure, deployment, and application health issues.
 
-## 7.5 Improve monitoring
+---
 
-Recommended CloudWatch alarms:
+## Official Documentation
 
--   EC2 status check failures.
--   ALB unhealthy host count.
--   ALB HTTP 5xx responses.
--   Auto Scaling Group capacity.
--   RDS CPU and storage utilization.
--   RDS connection count.
+The following documentation was used as a reference during implementation:
 
-## 7.6 Improve secrets and network security
+| Technology | Documentation |
+|---|---|
+| Terraform S3 Backend | [HashiCorp – S3 Backend](https://developer.hashicorp.com/terraform/language/backend/s3) |
+| Terraform Modules | [HashiCorp – Modules](https://developer.hashicorp.com/terraform/language/modules) |
+| GitHub Actions OIDC | [GitHub – Configuring OIDC in AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws) |
+| Amazon ECR Public | [AWS – Amazon ECR Public](https://docs.aws.amazon.com/AmazonECR/latest/public/what-is-ecr.html) |
+| EC2 Auto Scaling | [AWS – EC2 Auto Scaling](https://docs.aws.amazon.com/autoscaling/ec2/userguide/what-is-amazon-ec2-auto-scaling.html) |
+| ALB Health Checks | [AWS – Target Group Health Checks](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html) |
+| Trivy GitHub Action | [Aqua Security – Trivy Action](https://github.com/aquasecurity/trivy-action) |
+| Docker Compose | [Docker – Compose Documentation](https://docs.docker.com/compose/) |
 
--   Keep database credentials in Secrets Manager.
--   Avoid hardcoding credentials in user-data.
--   Restrict database access to the backend security group.
--   Restrict internal ALB access to the frontend tier.
--   Use SSM instead of exposing SSH wherever possible.
--   Avoid granting wildcard IAM permissions when resource-level
-    permissions are supported.
+---
 
-## 7.7 Improve deployment reliability
+## Author
 
-Use immutable image tags based on Git commit SHA instead of relying only
-on mutable tags such as `latest`.
+**Naveen Yadav**
 
-Consider a deployment health check and rollback mechanism before
-declaring a release successful.
+DevOps Engineer | AWS | Linux | CI/CD | Docker | Terraform
 
-# 8. Final Project Summary
+GitHub: [naveenydv06](https://github.com/naveenydv06)
 
-The Goal Tracker application demonstrates how a modern three-tier
-application can be deployed on AWS using infrastructure as code and
-automated CI/CD.
+Project Repository: [goal-tracker-3-tier-application](https://github.com/naveenydv06/goal-tracker-3-tier-application)
 
-The most valuable part of this project was not simply creating AWS
-resources. It was learning how to troubleshoot and resolve real
-infrastructure and pipeline failures.
+---
 
-The project involved:
-
--   Terraform module and version compatibility issues.
--   Remote state and infrastructure ownership problems.
--   IAM and OIDC authentication failures.
--   ECR Public registry authentication and image publishing.
--   Docker and Go toolchain compatibility.
--   Application health-check and EC2 bootstrap troubleshooting.
--   Resource cleanup and dependency management.
-
-These experiences helped develop practical knowledge of AWS
-infrastructure, CI/CD, container deployment, security and operational
-troubleshooting.
+*This project is a hands-on demonstration of AWS infrastructure automation, containerization, CI/CD engineering, and DevOps practices.*
