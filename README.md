@@ -15,7 +15,7 @@
 
 ------------------------------------------------------------------------
 
-# 1. Executive Summary
+# 1. Summary
 
 The Goal Tracker project demonstrates the deployment of a containerized,
 three-tier web application on AWS using Terraform and GitHub Actions.
