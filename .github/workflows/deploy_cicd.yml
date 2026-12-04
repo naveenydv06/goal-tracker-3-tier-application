@@ -1,0 +1,157 @@
+name: Goal-Tracker CI/CD
+
+on:
+  push:
+    branches: [main]
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: goal-tracker-3-tier-application
+
+jobs:
+
+  terraform-validate-plan-apply:
+    permissions:
+      id-token: write
+      contents: read
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          audience: sts.amazonaws.com
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+
+      - name: Verify AWS Authentication
+        run: aws sts get-caller-identity
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.13.5"
+
+      - name: Terraform Format
+        run: terraform fmt -check -recursive
+        working-directory: ./terraform-infra/enviroments/dev
+
+      - name: Terraform Init
+        run: terraform init -input=false
+        working-directory: ./terraform-infra/enviroments/dev
+
+      - name: Terraform Validate
+        run: terraform validate -no-color
+        working-directory: ./terraform-infra/enviroments/dev
+
+      - name: Terraform Plan
+        run: terraform plan -no-color -input=false -out=tfplan
+        working-directory: ./terraform-infra/enviroments/dev
+
+      - name: Terraform Apply
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: terraform apply -auto-approve -input=false tfplan
+        working-directory: ./terraform-infra/enviroments/dev
+
+
+  code_test:
+    needs: terraform-validate-plan-apply
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@v0.3.1
+        with:
+         version: latest
+
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 1
+          skip-setup-trivy: true
+
+      - name: Gitleaks Scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+
+  get_image:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: code_test
+    permissions:
+      id-token: write
+      contents: read
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          audience: sts.amazonaws.com
+
+      - name: Verify AWS Authentication
+        run: aws sts get-caller-identity
+
+      - name: Login to Amazon ECR Public
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+        with:
+          registry-type: public
+
+      - name: Build Docker Images
+        run: |
+          docker compose -f ./docker-local-deployment/docker-compose.yml build
+
+        
+
+      - name: Tag Docker Images
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          ECR_REPOSITORY: goal-tracker-3-tier-application
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker tag goal-tracker-frontend:v1 \
+            "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:frontend-$IMAGE_TAG"
+
+          docker tag goal-tracker-backend:v1 \
+            "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:backend-$IMAGE_TAG"
+
+          docker tag goal-tracker-frontend:v1 \
+            "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:frontend-v1"
+
+          docker tag goal-tracker-backend:v1 \
+            "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:backend-v1"
+
+
+      - name: Push Docker Images to ECR Public
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          ECR_REPOSITORY: goal-tracker-3-tier-application
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker push "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:frontend-$IMAGE_TAG"
+          docker push "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:backend-$IMAGE_TAG"
+          docker push "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:frontend-v1"
+          docker push "$REGISTRY/u6r2h0x3/$ECR_REPOSITORY:backend-v1"

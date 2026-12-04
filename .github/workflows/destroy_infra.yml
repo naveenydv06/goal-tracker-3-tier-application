@@ -1,0 +1,50 @@
+
+name: Terraform Destroy Infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_destroy:
+        description: "Type DESTROY to delete all Terraform-managed infrastructure"
+        required: true
+        type: choice
+        options:
+          - NO
+          - DESTROY
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  terraform-destroy:
+    name: Destroy AWS Infrastructure
+    runs-on: ubuntu-latest
+
+    if: github.event.inputs.confirm_destroy == 'DESTROY'
+
+    defaults:
+      run:
+        working-directory: terraform-infra/enviroments/dev
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Terraform Init
+        run: terraform init -input=false
+
+      - name: Terraform Validate
+        run: terraform validate
+
+      - name: Terraform Destroy
+        run: terraform destroy -input=false -auto-approve
