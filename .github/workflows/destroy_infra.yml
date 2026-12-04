@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_destroy:
-        description: "Type DESTROY to delete all Terraform-managed infrastructure"
+        description: "Type DESTROY to confirm infrastructure deletion"
         required: true
         type: choice
         options:
@@ -28,23 +28,65 @@ jobs:
         working-directory: terraform-infra/enviroments/dev
 
     steps:
+      # 1. Checkout repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      # 2. Verify AWS IAM Role Secret
+      - name: Verify AWS Role ARN
+        env:
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+        run: |
+          if [ -z "$AWS_ROLE_ARN" ]; then
+            echo "ERROR: AWS_ROLE_ARN secret is missing or empty."
+            exit 1
+          fi
+
+          if [[ ! "$AWS_ROLE_ARN" =~ ^arn:aws:iam::410247952638:role/.+ ]]; then
+            echo "ERROR: AWS_ROLE_ARN is not a valid role ARN for the expected account."
+            exit 1
+          fi
+
+          echo "AWS role ARN is configured."
+
+      # 3. Configure AWS credentials using GitHub OIDC
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-session-name: GitHubActionsTerraformDestroy
           aws-region: us-east-1
+          mask-aws-account-id: true
 
+      # 4. Verify AWS identity
+      - name: Verify AWS Identity
+        run: |
+          aws sts get-caller-identity
+          
+      # 5. Setup Terraform
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.3
 
+      # 6. Initialize Terraform
       - name: Terraform Init
         run: terraform init -input=false
 
+      # 7. Validate Terraform configuration
       - name: Terraform Validate
         run: terraform validate
 
+      # 8. Check current Terraform workspace
+      - name: Terraform Workspace
+        run: |
+          terraform workspace show
+          terraform state list
+
+      # 9. Destroy infrastructure
       - name: Terraform Destroy
-        run: terraform destroy -input=false -auto-approve
+        run: |
+          terraform destroy \
+            -input=false \
+            -auto-approve \
+            -lock-timeout=5m
